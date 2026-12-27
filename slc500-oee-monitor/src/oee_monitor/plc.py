@@ -60,10 +60,18 @@ class PLCClient:
         names = list(TAGS)
         res = self._plc.Read([TAGS[n] for n in names])
         res = res if isinstance(res, list) else [res]
+        by_tag = {}
         for r in res:
             if r.Status != "Success":
                 raise PLCError(f"{r.TagName}: {r.Status}")
-        v = {n: to_unsigned16(r.Value) for n, r in zip(names, res)}
+            if r.TagName in by_tag:
+                raise PLCError(f"Duplicate response: {r.TagName}")
+            by_tag[r.TagName] = r.Value
+        if set(by_tag) != set(TAGS.values()):
+            raise PLCError("PLC read returned missing or unexpected tags")
+        if any(value is None for value in by_tag.values()):
+            raise PLCError("PLC read returned an empty value")
+        v = {name: to_unsigned16(by_tag[tag]) for name, tag in TAGS.items()}
         return Snapshot(
             ts=time.time(), state=v["state"], total=v["total"], scrap=v["scrap"],
             run_s=v["run_m"] * 60 + v["run_s"], idle_s=v["idle_m"] * 60 + v["idle_s"],
